@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+
+# Environment files (NEVER commit these)
+.env
+**/.env
+!**/.env.example
+
+# Database files
+*.sqlite
+*.db
+
+# WhatsApp auth cache
+.wwebjs_auth/
+.wwebjs_cache/
+**/.wwebjs_auth/
+**/.wwebjs_cache/
+
+# Git credentials
+.tmp-credentials
+**/.tmp-credentials
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+
+# TypeScript cache
+tsconfig.tsbuildinfo
+**/tsconfig.tsbuildinfo
+
+# Vite cache
+.vite/
+**/.vite/
+
+# Misc
+*.rar
+*.zip
+fotos/
