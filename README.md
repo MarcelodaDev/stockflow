@@ -1,11 +1,11 @@
-# Andes Supplements
+# StockFlow
 
-Monorepo del sistema completo de **Andes Supplements** — tienda de suplementos deportivos en Ecuador.
+Monorepo del sistema completo de **StockFlow** — plataforma de suplementos deportivos con tienda pública y gestión de inventario.
 
 ## Estructura
 
 ```
-andes-supplements/
+stockflow/
 ├── frontend/   # Tienda pública (React 19 + Vite + TypeScript + Tailwind v4 + Zustand + React Router)
 ├── backend/    # API REST (Node.js + Express + MySQL + JWT + WhatsApp)
 └── docker-compose.yml
@@ -19,11 +19,11 @@ andes-supplements/
 cd backend
 cp .env.example .env   # Editar con tus credenciales MySQL
 npm install
-npm run dev            # Usa node --watch (Node 18+)
+npm run dev            # node --watch (Node 18+)
 ```
 
-Corre en `http://localhost:5000`. El esquema de base de datos se crea automáticamente.
-Usuario admin por defecto: `admin` / `admin123`.
+Corre en `http://localhost:5000`. El esquema de base de datos se crea automáticamente al iniciar.  
+Credenciales admin por defecto: `admin` / `admin123`.
 
 ### Frontend
 
@@ -33,12 +33,12 @@ npm install
 npm run dev
 ```
 
-Corre en `http://localhost:5173`. Las peticiones a `/api/*` se redirigen al backend en desarrollo.
+Corre en `http://localhost:5173`. Las peticiones a `/api/*` se redirigen automáticamente al backend.
 
 ## Docker (producción)
 
 ```bash
-cp backend/.env.example backend/.env  # Editar con credenciales de producción
+cp backend/.env.example backend/.env  # Completar con credenciales de producción
 docker-compose up --build -d
 ```
 
@@ -64,23 +64,20 @@ docker-compose up --build -d
 | `/combos` | Combos disponibles |
 | `/crear-combo` | Arma tu combo personalizado |
 
-## Rutas del backend (API)
+## API (backend)
+
+> Todas las rutas excepto `/api/auth/*` requieren `Authorization: Bearer <token>`.
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| POST | `/api/auth/login` | Login (retorna JWT) |
-| GET | `/api/products` | Listar productos |
-| POST | `/api/products` | Crear producto |
-| PUT | `/api/products/:id` | Editar producto |
-| DELETE | `/api/products/:id` | Eliminar producto |
+| POST | `/api/auth/login` | Login — retorna JWT |
+| GET/POST | `/api/products` | Listar / crear productos |
+| PUT/DELETE | `/api/products/:id` | Editar / eliminar producto |
 | POST | `/api/products/:id/buy` | Reabastecer stock |
-| GET | `/api/sales` | Listar ventas |
-| POST | `/api/sales` | Registrar venta |
-| GET | `/api/clients` | Listar clientes |
-| GET | `/api/cards` | Tarjetas de crédito |
-| GET | `/api/expenses` | Gastos |
-
-> Todas las rutas excepto `/api/auth/*` requieren `Authorization: Bearer <token>`.
+| GET/POST | `/api/sales` | Ventas |
+| GET/POST | `/api/clients` | Clientes |
+| GET/POST | `/api/cards` | Tarjetas de crédito |
+| GET/POST | `/api/expenses` | Gastos |
 
 ## Autor
 

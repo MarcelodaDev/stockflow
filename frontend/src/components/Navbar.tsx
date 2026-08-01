@@ -9,8 +9,8 @@ export const Navbar = () => {
         <div className="flex justify-between h-16 sm:h-20 items-center">
           <div className="flex items-center">
             <Link to="/" className="flex-shrink-0 flex items-center gap-2">
-              <img className="h-8 sm:h-12 w-auto" src={logo} alt="AndesSupplements" />
-              <span className="text-lg sm:text-2xl font-bold text-text-main hidden xs:block">Andes<span className="text-primary">Supplements</span></span>
+              <img className="h-8 sm:h-12 w-auto" src={logo} alt="StockFlow" />
+              <span className="text-lg sm:text-2xl font-bold text-text-main hidden xs:block">Stock<span className="text-primary">Flow</span></span>
             </Link>
           </div>
           <div className="flex items-center gap-1 sm:gap-6">

@@ -20,7 +20,7 @@ function App() {
         </main>
         <footer className="bg-surface border-t border-gray-200 py-12 mt-20">
           <div className="max-w-7xl mx-auto px-4 text-center">
-            <p className="text-secondary">© 2026 AndesSupplements. Todos los derechos reservados.</p>
+            <p className="text-secondary">© 2026 StockFlow. Todos los derechos reservados.</p>
           </div>
         </footer>
       </div>

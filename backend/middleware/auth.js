@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-const secretKey = process.env.JWT_SECRET || 'andes_super_secret_key_123!';
+const secretKey = process.env.JWT_SECRET || 'stockflow_super_secret_key_123!';
 
 function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];

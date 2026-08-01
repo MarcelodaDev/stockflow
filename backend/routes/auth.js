@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 
-const secretKey = process.env.JWT_SECRET || 'andes_super_secret_key_123!';
+const secretKey = process.env.JWT_SECRET || 'stockflow_super_secret_key_123!';
 
 router.post('/login', async (req, res) => {
     try {

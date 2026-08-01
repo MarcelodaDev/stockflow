@@ -31,7 +31,7 @@ const migrate = async () => {
             host: process.env.DB_HOST || 'localhost',
             user: process.env.DB_USER || 'root',
             password: process.env.DB_PASSWORD || '',
-            database: process.env.DB_NAME || 'andes_db',
+            database: process.env.DB_NAME || 'stockflow_db',
             waitForConnections: true,
             connectionLimit: 5,
             queueLimit: 0,

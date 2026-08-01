@@ -1,7 +1,7 @@
 {
-  "name": "backend",
+  "name": "stockflow-backend",
   "version": "1.0.0",
-  "description": "Andes Supplements - Backend API (Node.js + Express + MySQL + WhatsApp)",
+  "description": "StockFlow - Backend API (Node.js + Express + MySQL + WhatsApp)",
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
