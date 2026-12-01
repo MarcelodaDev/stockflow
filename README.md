@@ -94,7 +94,7 @@ Guardas en la gestión de usuarios: no puedes eliminarte ni degradarte a ti mism
 
 ## Desarrollo local
 
-Requiere Node.js 20 o superior.
+Requiere Node.js 22 o superior.
 
 **1. Backend**
 
