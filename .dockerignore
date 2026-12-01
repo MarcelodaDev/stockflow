@@ -1,0 +1,15 @@
+# Patterns need ** to match nested paths (admin/node_modules, admin/dist, ...)
+**/node_modules
+**/dist
+**/data
+**/.wwebjs_auth
+**/.wwebjs_cache
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.claude
+docs
+*.md
+*.tsbuildinfo

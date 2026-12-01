@@ -5,7 +5,7 @@ import type { Combo } from '../types';
 const getP = (id: string) => products.find(p => p.id === id)!;
 
 export const combos: Combo[] = [
-  // Combos The Champ / Legendary / StockFlow Power
+  // Combos The Champ / Legendary / Andes Power
   {
     id: 'c-champ',
     name: 'Combo "The Champ"',

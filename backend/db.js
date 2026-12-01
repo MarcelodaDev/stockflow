@@ -1,116 +1,141 @@
-const mysql = require('mysql2/promise');
-require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const { DB_FILE } = require('./config');
 
-const pool = mysql.createPool({
-    host: process.env.DB_HOST || 'localhost',
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'stockflow_db',
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
-    dateStrings: true, // Returns dates as strings, matching SQLite's previous behavior
-    decimalNumbers: true // Parses DECIMAL and NUMERIC columns as JavaScript numbers
-});
+fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
-// Initialize database tables
-const initDb = async () => {
-    try {
-        // Create Cards table
-        await pool.query(`CREATE TABLE IF NOT EXISTS cards (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            bank VARCHAR(255) NOT NULL,
-            last_digits VARCHAR(50),
-            cut_day INT NOT NULL,
-            payment_day INT NOT NULL,
-            payment_type VARCHAR(50) DEFAULT 'fixed',
-            available_limit DECIMAL(10,2) DEFAULT 0
-        )`);
+const sqlite = new Database(DB_FILE);
+sqlite.pragma('journal_mode = WAL');
+sqlite.pragma('foreign_keys = ON');
 
-        // Create Users table
-        await pool.query(`CREATE TABLE IF NOT EXISTS users (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            username VARCHAR(255) UNIQUE NOT NULL,
-            password VARCHAR(255) NOT NULL
-        )`);
+// better-sqlite3 only binds numbers, strings, bigints, buffers and null. mysql2 was
+// more permissive, and the route handlers rely on that — they pass optional fields
+// through as undefined and booleans straight from req.body.
+function normalizeParams(params) {
+    return params.map((p) => {
+        if (p === undefined) return null;
+        if (typeof p === 'boolean') return p ? 1 : 0;
+        if (p instanceof Date) return p.toISOString();
+        return p;
+    });
+}
 
-        // Insert default admin user if missing
-        const [users] = await pool.query("SELECT COUNT(*) as count FROM users");
-        if (users[0].count === 0) {
-            const bcrypt = require('bcryptjs');
-            const salt = bcrypt.genSaltSync(10);
-            const hash = bcrypt.hashSync('admin123', salt);
-            await pool.query("INSERT INTO users (username, password) VALUES (?, ?)", ['admin', hash]);
-        }
+// Mirrors mysql2's `const [rows] = await db.query(sql, params)` so the six route
+// files keep working unchanged.
+function run(sql, params = []) {
+    const stmt = sqlite.prepare(sql);
+    const bound = normalizeParams(Array.isArray(params) ? params : [params]);
 
-        // Create Expenses table
-        await pool.query(`CREATE TABLE IF NOT EXISTS expenses (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            card_id INT,
-            amount DECIMAL(10,2) NOT NULL,
-            description TEXT,
-            purchase_date DATE NOT NULL,
-            estimated_payment_date DATE,
-            is_paid TINYINT(1) DEFAULT 0,
-            product_id INT,
-            quantity INT,
-            FOREIGN KEY(card_id) REFERENCES cards(id) ON DELETE CASCADE
-        )`);
+    if (stmt.reader) return [stmt.all(...bound), []];
 
-        // Create Products table
-        await pool.query(`CREATE TABLE IF NOT EXISTS products (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            brand VARCHAR(255),
-            category VARCHAR(255),
-            stock INT DEFAULT 0,
-            purchase_price DECIMAL(10,2) NOT NULL,
-            sale_price DECIMAL(10,2) NOT NULL,
-            vfi DECIMAL(10,2) DEFAULT 0
-        )`);
+    const info = stmt.run(...bound);
+    return [{ insertId: Number(info.lastInsertRowid), affectedRows: info.changes }, []];
+}
 
-        // Create Clients table
-        await pool.query(`CREATE TABLE IF NOT EXISTS clients (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            contact VARCHAR(255),
-            notes TEXT
-        )`);
+// The guards matter: several handlers roll back and return inside the try, then the
+// outer catch rolls back again. mysql2 tolerated the redundant call; SQLite throws.
+function makeConnection() {
+    return {
+        query: async (sql, params) => run(sql, params),
+        beginTransaction: async () => {
+            if (!sqlite.inTransaction) sqlite.prepare('BEGIN').run();
+        },
+        commit: async () => {
+            if (sqlite.inTransaction) sqlite.prepare('COMMIT').run();
+        },
+        rollback: async () => {
+            if (sqlite.inTransaction) sqlite.prepare('ROLLBACK').run();
+        },
+        release: () => {},
+    };
+}
 
-        // Create Sales table
-        await pool.query(`CREATE TABLE IF NOT EXISTS sales (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            product_id INT,
-            client_id INT,
-            quantity INT,
-            description TEXT,
-            sale_date DATETIME NOT NULL,
-            total_price DECIMAL(10,2) NOT NULL,
-            profit DECIMAL(10,2) NOT NULL,
-            shipping_details TEXT,
-            FOREIGN KEY(product_id) REFERENCES products(id),
-            FOREIGN KEY(client_id) REFERENCES clients(id)
-        )`);
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    bank TEXT NOT NULL,
+    last_digits TEXT,
+    cut_day INTEGER NOT NULL,
+    payment_day INTEGER NOT NULL,
+    payment_type TEXT DEFAULT 'fixed',
+    available_limit REAL DEFAULT 0
+);
 
-        // Create Sale Items table
-        await pool.query(`CREATE TABLE IF NOT EXISTS sale_items (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            sale_id INT NOT NULL,
-            product_id INT NOT NULL,
-            quantity INT NOT NULL,
-            unit_price DECIMAL(10,2) NOT NULL,
-            unit_profit DECIMAL(10,2) NOT NULL,
-            FOREIGN KEY(sale_id) REFERENCES sales(id) ON DELETE CASCADE,
-            FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
-        )`);
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'lectura' CHECK (role IN ('admin', 'vendedor', 'lectura')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
-        console.log('Connected to MySQL and initialized tables.');
-    } catch (err) {
-        console.error('Error initializing MySQL database:', err.message);
-    }
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT,
+    category TEXT,
+    stock INTEGER DEFAULT 0,
+    purchase_price REAL NOT NULL,
+    sale_price REAL NOT NULL,
+    vfi REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS clients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    contact TEXT,
+    notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id INTEGER,
+    amount REAL NOT NULL,
+    description TEXT,
+    purchase_date TEXT NOT NULL,
+    estimated_payment_date TEXT,
+    is_paid INTEGER NOT NULL DEFAULT 0,
+    product_id INTEGER,
+    quantity INTEGER,
+    FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER,
+    client_id INTEGER,
+    quantity INTEGER,
+    description TEXT,
+    sale_date TEXT NOT NULL,
+    total_price REAL NOT NULL,
+    profit REAL NOT NULL,
+    shipping_details TEXT,
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (client_id) REFERENCES clients(id)
+);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sale_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price REAL NOT NULL,
+    unit_profit REAL NOT NULL,
+    FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
+CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(sale_date);
+CREATE INDEX IF NOT EXISTS idx_expenses_card ON expenses(card_id);
+`;
+
+sqlite.exec(SCHEMA);
+
+module.exports = {
+    query: async (sql, params) => run(sql, params),
+    getConnection: async () => makeConnection(),
+    raw: sqlite,
 };
-
-initDb();
-
-module.exports = pool;

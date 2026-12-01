@@ -5,23 +5,33 @@ node_modules/
 # Build outputs
 dist/
 **/dist/
+build/
+**/build/
 
-# Environment files (NEVER commit these)
+# Environment files — the wildcard also covers backups like .env.old or .env.bak
 .env
+.env.*
 **/.env
+**/.env.*
 !**/.env.example
 
 # Database files
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.db
+backend/data/
+
+# TypeScript incremental build info
+*.tsbuildinfo
 
 # WhatsApp auth cache
 .wwebjs_auth/
-.wwebjs_cache/
 **/.wwebjs_auth/
+.wwebjs_cache/
 **/.wwebjs_cache/
 
-# Git credentials
+# Git credentials (NEVER commit these)
 .tmp-credentials
 **/.tmp-credentials
 
@@ -37,6 +47,8 @@ desktop.ini
 # Editor
 .vscode/
 .idea/
+*.suo
+*.user
 
 # TypeScript cache
 tsconfig.tsbuildinfo
@@ -49,4 +61,6 @@ tsconfig.tsbuildinfo
 # Misc
 *.rar
 *.zip
-fotos/
+
+# local agent tooling
+.claude/

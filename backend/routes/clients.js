@@ -3,17 +3,17 @@ const router = express.Router();
 const db = require('../db');
 
 // Get all clients
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
     try {
         const [rows] = await db.query('SELECT * FROM clients ORDER BY name ASC');
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Add a new client
-router.post('/', async (req, res) => {
+router.post('/', async (req, res, next) => {
     try {
         const { name, contact, notes } = req.body;
         const [result] = await db.query(
@@ -22,12 +22,12 @@ router.post('/', async (req, res) => {
         );
         res.status(201).json({ id: result.insertId });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Edit a client
-router.put('/:id', async (req, res) => {
+router.put('/:id', async (req, res, next) => {
     try {
         const { name, contact, notes } = req.body;
         const clientId = req.params.id;
@@ -37,18 +37,18 @@ router.put('/:id', async (req, res) => {
         );
         res.json({ message: 'Client updated' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Delete a client
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', async (req, res, next) => {
     try {
         const clientId = req.params.id;
         await db.query('DELETE FROM clients WHERE id = ?', [clientId]);
         res.json({ message: 'Client deleted' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 

@@ -3,7 +3,7 @@ const router = express.Router();
 const db = require('../db');
 
 // Get all expenses
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
     try {
         const { card_id } = req.query;
         let query = `
@@ -28,12 +28,12 @@ router.get('/', async (req, res) => {
         const [rows] = await db.query(query, params);
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Add a new expense
-router.post('/', async (req, res) => {
+router.post('/', async (req, res, next) => {
     try {
         const { card_id, amount, description, purchase_date, estimated_payment_date } = req.body;
         const [result] = await db.query(
@@ -42,12 +42,12 @@ router.post('/', async (req, res) => {
         );
         res.status(201).json({ id: result.insertId });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Edit an expense
-router.put('/:id', async (req, res) => {
+router.put('/:id', async (req, res, next) => {
     try {
         const expenseId = req.params.id;
         const { card_id, amount, description, purchase_date, estimated_payment_date } = req.body;
@@ -57,12 +57,12 @@ router.put('/:id', async (req, res) => {
         );
         res.json({ message: 'Expense updated' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Delete an expense
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', async (req, res, next) => {
     const expenseId = req.params.id;
     const conn = await db.getConnection();
     
@@ -105,7 +105,7 @@ router.delete('/:id', async (req, res) => {
 });
 
 // Mark expense as paid
-router.put('/:id/pay', async (req, res) => {
+router.put('/:id/pay', async (req, res, next) => {
     try {
         const expenseId = req.params.id;
         const { is_paid } = req.body;
@@ -115,7 +115,7 @@ router.put('/:id/pay', async (req, res) => {
         );
         res.json({ message: 'Status updated' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 

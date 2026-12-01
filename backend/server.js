@@ -1,61 +1,94 @@
+const config = require('./config');
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const path = require('path');
+const fs = require('fs');
+
+const authenticateToken = require('./middleware/auth');
+const { ROLES: R, ALL, requireRole, requireAccess } = require('./middleware/rbac');
+const errorHandler = require('./middleware/errorHandler');
+
+const authRouter = require('./routes/auth');
 const cardsRouter = require('./routes/cards');
 const expensesRouter = require('./routes/expenses');
 const productsRouter = require('./routes/products');
 const clientsRouter = require('./routes/clients');
 const salesRouter = require('./routes/sales');
-const authRouter = require('./routes/auth');
-const authenticateToken = require('./middleware/auth');
-const whatsappClient = require('./whatsappClient'); // Initializes the bot
-const crypto = require('crypto');
-const dumpDb = require('./dumpDb');
-const db = require('./db');
+const usersRouter = require('./routes/users');
+const dashboardRouter = require('./routes/dashboard');
+const reportsRouter = require('./routes/reports');
+
+require('./whatsappClient'); // no-op unless ENABLE_WHATSAPP=true
+const seed = require('./seed');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
-const exportToken = crypto.randomBytes(16).toString('hex');
+app.disable('x-powered-by');
 
-app.use(cors());
-app.use(express.json());
+app.use(helmet({ contentSecurityPolicy: false }));
 
-// Serve static files from the React app if they exist in the 'public' folder (for production deployment)
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(
+    cors({
+        origin(origin, callback) {
+            // Same-origin requests (and curl) send no Origin header.
+            if (!origin) return callback(null, true);
+            if (config.CORS_ORIGIN.includes(origin)) return callback(null, true);
+            if (config.NODE_ENV !== 'production' && /^http:\/\/localhost:\d+$/.test(origin)) {
+                return callback(null, true);
+            }
+            return callback(new Error('Origen no permitido por CORS'));
+        },
+    })
+);
+
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/health', (req, res) => {
+    res.json({ status: 'ok', uptime: process.uptime() });
+});
 
 app.use('/api/auth', authRouter);
 
-// Apply authentication middleware to all other routes
-app.use('/api/cards', authenticateToken, cardsRouter);
-app.use('/api/expenses', authenticateToken, expensesRouter);
-app.use('/api/products', authenticateToken, productsRouter);
-app.use('/api/clients', authenticateToken, clientsRouter);
-app.use('/api/sales', authenticateToken, salesRouter);
+// Permission matrix. requireAccess(readers, writers) lets read-only users browse
+// without being able to mutate.
+app.use('/api/products', authenticateToken, requireAccess(ALL, [R.ADMIN, R.VENDEDOR]), productsRouter);
+app.use('/api/clients', authenticateToken, requireAccess(ALL, [R.ADMIN, R.VENDEDOR]), clientsRouter);
+app.use('/api/sales', authenticateToken, requireAccess(ALL, [R.ADMIN, R.VENDEDOR]), salesRouter);
+app.use('/api/cards', authenticateToken, requireAccess([R.ADMIN], [R.ADMIN]), cardsRouter);
+app.use('/api/expenses', authenticateToken, requireAccess([R.ADMIN], [R.ADMIN]), expensesRouter);
+app.use('/api/dashboard', authenticateToken, requireAccess(ALL, []), dashboardRouter);
+app.use('/api/reports', authenticateToken, requireAccess(ALL, [R.ADMIN]), reportsRouter);
+app.use('/api/users', authenticateToken, requireRole(R.ADMIN), usersRouter);
 
-app.get('/api/export-db', async (req, res) => {
-    if (req.query.token !== exportToken) {
-        return res.status(403).send('Forbidden: Invalid or missing token');
-    }
-    try {
-        const sql = await dumpDb(db);
-        res.setHeader('Content-disposition', 'attachment; filename=database_dump.sql');
-        res.setHeader('Content-type', 'text/plain');
-        res.send(sql);
-    } catch (err) {
-        console.error('Error exporting database:', err);
-        res.status(500).send('Error exporting database');
-    }
+// Unknown API routes must return JSON, not the SPA shell.
+app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'Endpoint no encontrado', code: 'NOT_FOUND' });
 });
 
-// Catch-all route to serve the React index.html for non-API requests
+// The admin panel build is copied here at deploy time (see Dockerfile).
+const publicDir = path.join(__dirname, 'public');
+const indexHtml = path.join(publicDir, 'index.html');
+
+app.use(express.static(publicDir));
 app.use((req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    if (fs.existsSync(indexHtml)) return res.sendFile(indexHtml);
+    res.status(404).json({ error: 'No encontrado', code: 'NOT_FOUND' });
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-    console.log(`\n--- DATABASE EXPORT LINK ---`);
-    console.log(`To download the database script, visit:`);
-    console.log(`http://localhost:${PORT}/api/export-db?token=${exportToken}`);
-    console.log(`----------------------------\n`);
-});
+app.use(errorHandler);
+
+async function start() {
+    if (config.SEED_ON_BOOT) {
+        try {
+            await seed();
+        } catch (err) {
+            console.error('No se pudo ejecutar el seed inicial:', err.message);
+        }
+    }
+
+    app.listen(config.PORT, () => {
+        console.log(`StockFlow API escuchando en el puerto ${config.PORT} (${config.NODE_ENV})`);
+    });
+}
+
+start();

@@ -1,30 +1,31 @@
-version: '3.8'
-
 services:
-  backend:
+  # API + admin panel in one container. SQLite lives on a named volume so the data
+  # survives rebuilds.
+  app:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
     ports:
       - "5000:5000"
-    env_file:
-      - ./backend/.env
-    volumes:
-      - whatsapp_auth:/app/.wwebjs_auth
     environment:
       - NODE_ENV=production
-      - CHROME_BIN=/usr/bin/google-chrome
+      - PORT=5000
+      - DB_FILE=/app/data/stockflow.sqlite
+      - JWT_SECRET=${JWT_SECRET:?Define JWT_SECRET in a .env file at the repo root}
+      - SEED_ON_BOOT=${SEED_ON_BOOT:-true}
+      - ENABLE_WHATSAPP=false
+    volumes:
+      - stockflow_data:/app/data
     restart: unless-stopped
 
-  frontend:
+  # Static storefront. It has no backend dependency — its catalog is compiled in.
+  store:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
       - "3000:80"
-    depends_on:
-      - backend
     restart: unless-stopped
 
 volumes:
-  whatsapp_auth:
+  stockflow_data:

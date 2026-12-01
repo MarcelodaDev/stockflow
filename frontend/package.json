@@ -1,5 +1,5 @@
 {
-  "name": "stockflow",
+  "name": "andes-supplements-store",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -31,6 +31,5 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.58.2",
     "vite": "^8.0.10"
-  },
-  "description": "StockFlow - Tienda pública de suplementos deportivos"
+  }
 }

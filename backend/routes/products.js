@@ -1,19 +1,24 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { ROLES, requireRole } = require('../middleware/rbac');
+
+// These three spend credit-card limit and write to `expenses`, so they are admin-only
+// even though the rest of /api/products is open to vendedor.
+const adminOnly = requireRole(ROLES.ADMIN);
 
 // Get all products
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
     try {
         const [rows] = await db.query('SELECT * FROM products ORDER BY name ASC');
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Add a new product
-router.post('/', async (req, res) => {
+router.post('/', async (req, res, next) => {
     try {
         const { name, brand, category, purchase_price, sale_price, stock = 0, vfi = 0 } = req.body;
         const [result] = await db.query(
@@ -22,12 +27,12 @@ router.post('/', async (req, res) => {
         );
         res.status(201).json({ id: result.insertId });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Edit a product
-router.put('/:id', async (req, res) => {
+router.put('/:id', async (req, res, next) => {
     try {
         const { name, brand, category, purchase_price, sale_price, vfi = 0 } = req.body;
         const productId = req.params.id;
@@ -37,23 +42,23 @@ router.put('/:id', async (req, res) => {
         );
         res.json({ message: 'Product updated' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Delete a product
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', async (req, res, next) => {
     try {
         const productId = req.params.id;
         await db.query('DELETE FROM products WHERE id = ?', [productId]);
         res.json({ message: 'Product deleted' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Restock a product using a credit card or cash
-router.post('/:id/buy', async (req, res) => {
+router.post('/:id/buy', adminOnly, async (req, res, next) => {
     const productId = req.params.id;
     const { card_id, quantity, estimated_payment_date } = req.body;
 
@@ -112,7 +117,7 @@ router.post('/:id/buy', async (req, res) => {
 });
 
 // Get stock history for a product
-router.get('/:id/stock-history', async (req, res) => {
+router.get('/:id/stock-history', async (req, res, next) => {
     try {
         const productId = req.params.id;
         const [rows] = await db.query(`
@@ -124,12 +129,12 @@ router.get('/:id/stock-history', async (req, res) => {
         `, [productId]);
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Delete a stock history entry (expense)
-router.delete('/stock-history/:expense_id', async (req, res) => {
+router.delete('/stock-history/:expense_id', adminOnly, async (req, res, next) => {
     const expenseId = req.params.expense_id;
     const conn = await db.getConnection();
 
@@ -166,7 +171,7 @@ router.delete('/stock-history/:expense_id', async (req, res) => {
 });
 
 // Edit a stock history entry quantity
-router.put('/stock-history/:expense_id', async (req, res) => {
+router.put('/stock-history/:expense_id', adminOnly, async (req, res, next) => {
     const expenseId = req.params.expense_id;
     const { new_quantity } = req.body;
 

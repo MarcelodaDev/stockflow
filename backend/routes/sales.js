@@ -1,67 +1,104 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const config = require('../config');
 const { sendWhatsAppMessage, isReady } = require('../whatsappClient');
 
-// Helper: fetch items for a sale
-async function getSaleItems(saleId) {
-    const [rows] = await db.query(
-        `SELECT si.*, p.name as product_name FROM sale_items si
-         JOIN products p ON si.product_id = p.id
-         WHERE si.sale_id = ?`,
-        [saleId]
-    );
-    return rows;
+// A single malformed row used to 500 the whole list endpoint.
+function safeParse(json) {
+    if (!json) return null;
+    try {
+        return JSON.parse(json);
+    } catch {
+        return null;
+    }
 }
 
-// Helper: attach items to an array of sales
+// Batches every sale's items into one query instead of one query per sale.
 async function attachItemsToSales(sales) {
-    for (let sale of sales) {
-        sale.items = await getSaleItems(sale.id);
+    if (sales.length === 0) return sales;
+
+    const placeholders = sales.map(() => '?').join(',');
+    const [items] = await db.query(
+        `SELECT si.*, p.name as product_name FROM sale_items si
+         JOIN products p ON si.product_id = p.id
+         WHERE si.sale_id IN (${placeholders})`,
+        sales.map((s) => s.id)
+    );
+
+    const bySale = new Map();
+    for (const item of items) {
+        if (!bySale.has(item.sale_id)) bySale.set(item.sale_id, []);
+        bySale.get(item.sale_id).push(item);
+    }
+
+    for (const sale of sales) {
+        sale.items = bySale.get(sale.id) || [];
     }
     return sales;
 }
 
-// Get all sales
-router.get('/', async (req, res) => {
+const parseRow = (row) => ({ ...row, shipping_details: safeParse(row.shipping_details) });
+
+// Get all sales (paginated, searchable)
+router.get('/', async (req, res, next) => {
     try {
-        const query = `
-            SELECT sales.*, clients.name as client_name
-            FROM sales
-            LEFT JOIN clients ON sales.client_id = clients.id
-            ORDER BY sales.sale_date DESC
-        `;
-        const [rows] = await db.query(query);
-        const parsed = rows.map(row => ({
-            ...row,
-            shipping_details: row.shipping_details ? JSON.parse(row.shipping_details) : null
-        }));
-        const result = await attachItemsToSales(parsed);
-        res.json(result);
+        const page = Math.max(1, Number(req.params.page ?? req.query.page) || 1);
+        const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+        const offset = (page - 1) * limit;
+
+        const where = [];
+        const params = [];
+        if (req.query.q) {
+            where.push('(clients.name LIKE ? OR sales.description LIKE ?)');
+            params.push(`%${req.query.q}%`, `%${req.query.q}%`);
+        }
+        if (req.query.from) {
+            where.push('sales.sale_date >= ?');
+            params.push(req.query.from);
+        }
+        if (req.query.to) {
+            where.push('sales.sale_date <= ?');
+            params.push(`${req.query.to} 23:59:59`);
+        }
+        const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+        const [countRows] = await db.query(
+            `SELECT COUNT(*) as total FROM sales LEFT JOIN clients ON sales.client_id = clients.id ${clause}`,
+            params
+        );
+
+        const [rows] = await db.query(
+            `SELECT sales.*, clients.name as client_name
+             FROM sales
+             LEFT JOIN clients ON sales.client_id = clients.id
+             ${clause}
+             ORDER BY sales.sale_date DESC
+             LIMIT ? OFFSET ?`,
+            [...params, limit, offset]
+        );
+
+        const data = await attachItemsToSales(rows.map(parseRow));
+        res.json({ data, page, limit, total: countRows[0].total });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
 // Get sales for a specific client
-router.get('/client/:clientId', async (req, res) => {
+router.get('/client/:clientId', async (req, res, next) => {
     try {
-        const query = `
-            SELECT sales.*, clients.name as client_name
-            FROM sales
-            LEFT JOIN clients ON sales.client_id = clients.id
-            WHERE sales.client_id = ?
-            ORDER BY sales.sale_date DESC
-        `;
-        const [rows] = await db.query(query, [req.params.clientId]);
-        const parsed = rows.map(row => ({
-            ...row,
-            shipping_details: row.shipping_details ? JSON.parse(row.shipping_details) : null
-        }));
-        const result = await attachItemsToSales(parsed);
-        res.json(result);
+        const [rows] = await db.query(
+            `SELECT sales.*, clients.name as client_name
+             FROM sales
+             LEFT JOIN clients ON sales.client_id = clients.id
+             WHERE sales.client_id = ?
+             ORDER BY sales.sale_date DESC`,
+            [req.params.clientId]
+        );
+        res.json(await attachItemsToSales(rows.map(parseRow)));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
@@ -152,7 +189,7 @@ router.post('/', async (req, res) => {
         res.json({ message: 'Venta registrada correctamente.', totalPrice, profit: totalProfit });
 
         // --- WHATSAPP NOTIFICATION ---
-        if (isReady()) {
+        if (isReady() && config.ADMIN_PHONE) {
             let mensaje = `✅ *NUEVA VENTA REGISTRADA*\n`;
             enrichedItems.forEach(i => {
                 mensaje += `• ${i.quantity}x ${i.product.name} — $${(i.unit_price * i.quantity).toFixed(2)}\n`;
@@ -178,10 +215,7 @@ router.post('/', async (req, res) => {
                 mensaje += `🏪 *Entrega:* En Persona\n`;
             }
 
-            const miNumeroTelefono = process.env.ADMIN_PHONE || "593999984883";
-            sendWhatsAppMessage(miNumeroTelefono, mensaje);
-        } else {
-            console.log("No se envió el WA porque el bot no está listo.");
+            sendWhatsAppMessage(config.ADMIN_PHONE, mensaje);
         }
     } catch (err) {
         await conn.rollback();

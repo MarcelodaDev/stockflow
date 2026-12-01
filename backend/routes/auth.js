@@ -2,40 +2,97 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const rateLimit = require('express-rate-limit');
 const db = require('../db');
+const config = require('../config');
+const authenticateToken = require('../middleware/auth');
+const { HttpError } = require('../middleware/errorHandler');
 
-const secretKey = process.env.JWT_SECRET || 'stockflow_super_secret_key_123!';
+// Hashing a dummy password on the miss path keeps response time constant, so the
+// endpoint doesn't leak which usernames exist.
+const DUMMY_HASH = bcrypt.hashSync('placeholder', 10);
 
-router.post('/login', async (req, res) => {
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Demasiados intentos de inicio de sesión. Intenta de nuevo en 15 minutos.', code: 'RATE_LIMITED' },
+});
+
+router.post('/login', loginLimiter, async (req, res, next) => {
     try {
-        const { username, password } = req.body;
+        const { username, password } = req.body || {};
 
         if (!username || !password) {
-            return res.status(400).json({ error: 'Username y password son requeridos' });
+            throw new HttpError(400, 'Usuario y contraseña son requeridos', 'MISSING_CREDENTIALS');
         }
 
-        const [users] = await db.query('SELECT * FROM users WHERE username = ?', [username]);
-        
-        if (users.length === 0) {
-            return res.status(401).json({ error: 'Credenciales inválidas' });
-        }
-
+        const [users] = await db.query('SELECT id, username, password, role FROM users WHERE username = ?', [
+            username,
+        ]);
         const user = users[0];
 
-        // Compare passwords
-        const validPassword = bcrypt.compareSync(password, user.password);
+        const valid = user
+            ? bcrypt.compareSync(password, user.password)
+            : (bcrypt.compareSync(password, DUMMY_HASH), false);
 
-        if (!validPassword) {
-            return res.status(401).json({ error: 'Credenciales inválidas' });
+        if (!valid) {
+            throw new HttpError(401, 'Credenciales inválidas', 'INVALID_CREDENTIALS');
         }
 
-        // Generate JWT
-        const token = jwt.sign({ id: user.id, username: user.username }, secretKey, { expiresIn: '24h' });
+        const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, config.JWT_SECRET, {
+            expiresIn: config.JWT_EXPIRES_IN,
+        });
 
-        res.json({ message: 'Login exitoso', token });
+        res.json({
+            token,
+            user: { id: user.id, username: user.username, role: user.role },
+        });
     } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: 'Error en el servidor' });
+        next(err);
+    }
+});
+
+router.get('/me', authenticateToken, async (req, res, next) => {
+    try {
+        const [rows] = await db.query('SELECT id, username, role, created_at FROM users WHERE id = ?', [
+            req.user.id,
+        ]);
+        if (rows.length === 0) {
+            throw new HttpError(401, 'Usuario no encontrado', 'USER_NOT_FOUND');
+        }
+        res.json(rows[0]);
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.put('/me/password', authenticateToken, async (req, res, next) => {
+    try {
+        const { current_password, new_password } = req.body || {};
+
+        if (!current_password || !new_password) {
+            throw new HttpError(400, 'Contraseña actual y nueva son requeridas', 'MISSING_FIELDS');
+        }
+        if (String(new_password).length < 8) {
+            throw new HttpError(400, 'La nueva contraseña debe tener al menos 8 caracteres', 'PASSWORD_TOO_SHORT');
+        }
+
+        const [rows] = await db.query('SELECT password FROM users WHERE id = ?', [req.user.id]);
+        if (rows.length === 0) {
+            throw new HttpError(401, 'Usuario no encontrado', 'USER_NOT_FOUND');
+        }
+        if (!bcrypt.compareSync(current_password, rows[0].password)) {
+            throw new HttpError(400, 'La contraseña actual no es correcta', 'WRONG_PASSWORD');
+        }
+
+        const hash = bcrypt.hashSync(new_password, bcrypt.genSaltSync(10));
+        await db.query('UPDATE users SET password = ? WHERE id = ?', [hash, req.user.id]);
+
+        res.json({ message: 'Contraseña actualizada' });
+    } catch (err) {
+        next(err);
     }
 });
 
